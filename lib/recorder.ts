@@ -8,6 +8,8 @@ const EVERY = 60_000;
 const RETENTION = 10 * 24 * 60 * EVERY;
 const g = globalThis as unknown as { __historyReady?: boolean; __recorder?: ReturnType<typeof setInterval> };
 
+class LegacyHistoryError extends Error {}
+
 /** Import the legacy JSON one point at a time, without retaining the whole file. */
 function migrate() {
   const d = db();
@@ -33,10 +35,11 @@ function migrate() {
           const n = readSync(fd, chunk);
           buffer += decoder.decode(chunk.subarray(0, n), { stream: n > 0 });
           for (;;) {
+            if (ended) break;
             buffer = buffer.replace(/^[\s,]+/, "");
             if (!started) {
               if (!buffer) break;
-              if (buffer[0] !== "{") throw new Error("Invalid legacy history");
+              if (buffer[0] !== "{") throw new LegacyHistoryError("Invalid legacy history");
               started = true; buffer = buffer.slice(1); continue;
             }
             if (story === undefined) {
@@ -53,15 +56,21 @@ function migrate() {
               buffer = buffer.slice(end + 1);
             }
           }
-          if (buffer.length > 1024 * 1024) throw new Error("Invalid oversized history entry");
+          if (buffer.length > 1024 * 1024) throw new LegacyHistoryError("Invalid oversized history entry");
           if (!n) break;
         }
-        if (!ended || buffer.trim()) throw new Error("Incomplete legacy history");
+        if (!ended || buffer.trim()) throw new LegacyHistoryError("Incomplete legacy history");
       } finally { closeSync(fd); }
     }
     d.prepare("INSERT INTO history_meta VALUES ('legacy')").run();
     d.exec("COMMIT");
-  } catch (error) { d.exec("ROLLBACK"); throw error; }
+  } catch (error) {
+    d.exec("ROLLBACK");
+    if (!(error instanceof LegacyHistoryError || error instanceof SyntaxError)) throw error;
+    // Preserve the source and leave migration unmarked for retry after a restart.
+    // A broken legacy file must not prevent new history or page rendering.
+    console.warn("Legacy history import skipped; snapshots.json preserved:", error.message);
+  }
 }
 function ready() {
   if (!g.__historyReady) { migrate(); g.__historyReady = true; }

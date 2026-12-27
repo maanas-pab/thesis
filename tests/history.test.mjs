@@ -30,6 +30,20 @@ test('history migration preserves recent points, bounds reads, and survives reop
     globalThis.__db.close(); delete globalThis.__db; delete globalThis.__historyReady;
     assert.equal(r.recorded('new')[0].v, 55);
     assert.ok(readFileSync(path.join(dir, 'snapshots.json')).length > 0);
+    for (const broken of ['', '{"partial":[{"t":' + now + ',"v":9},', '{"bad":[oops]}']) {
+      globalThis.__db.prepare("DELETE FROM history_meta WHERE key='legacy'").run();
+      delete globalThis.__historyReady;
+      writeFileSync(path.join(dir, 'snapshots.json'), broken);
+      assert.doesNotThrow(() => r.record([{id: 'after-failure', index: 33}]));
+      assert.equal(r.recorded('after-failure')[0].v, 33);
+      assert.equal(r.recorded('partial').length, 0, 'partial imports must roll back');
+      assert.equal(readFileSync(path.join(dir, 'snapshots.json'), 'utf8'), broken);
+      assert.equal(globalThis.__db.prepare("SELECT 1 FROM history_meta WHERE key='legacy'").get(), undefined);
+    }
+    writeFileSync(path.join(dir, 'snapshots.json'), JSON.stringify({repaired: [{t: now, v: 77}]}));
+    delete globalThis.__historyReady;
+    assert.equal(r.recorded('repaired')[0].v, 77);
+
   } finally {
     globalThis.__db?.close(); delete globalThis.__db; delete globalThis.__historyReady;
     if (previous === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = previous;
