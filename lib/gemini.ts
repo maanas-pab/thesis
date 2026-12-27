@@ -37,16 +37,16 @@ const cache = (g.__gemCache2 ??= new Map<string, Entry>());
 
 // Keep well under Gemini's public rate limit. The whole-exchange volume crawl gets its own small lane,
 // so its slow 500-row listings never hold up the requests a page is waiting on.
-const lanes = { page: { max: 6, active: 0, waiting: [] as (() => void)[] }, bulk: { max: 3, active: 0, waiting: [] as (() => void)[] } };
+const lanes = { page: { max: 3, active: 0, waiting: [] as (() => void)[] }, bulk: { max: 1, active: 0, waiting: [] as (() => void)[] } };
 async function slot<T>(fn: () => Promise<T>, lane: keyof typeof lanes = "page"): Promise<T> {
   const l = lanes[lane];
   if (l.active >= l.max) await new Promise<void>((r) => l.waiting.push(r));
-  l.active++;
+  else l.active++;
   try {
     return await fn();
   } finally {
-    l.active--;
-    l.waiting.shift()?.();
+    const next = l.waiting.shift();
+    if (next) next(); else l.active--;
   }
 }
 
@@ -59,7 +59,11 @@ async function load(path: string) {
     async () => {
       const res = await fetch(BASE + path, { cache: "no-store", signal: AbortSignal.timeout(bulk ? 60_000 : path.startsWith("/v2/candles") ? 8000 : 45_000) });
       if (!res.ok) throw new Error(`Gemini ${res.status} for ${path}`);
-      return res.json();
+      const value = await res.json();
+      if (bulk && Array.isArray(value?.data)) {
+        value.data = value.data.map(({ contracts: _contracts, ...event }: GEvent) => ({ ...event, contracts: [] }));
+      }
+      return value;
     },
     bulk ? "bulk" : "page",
   );
@@ -69,12 +73,22 @@ async function load(path: string) {
  * Serve what we have and refresh in the background once it is older than ttlMs,
  * so one slow Gemini response never holds up a page.
  */
+function store(path: string, value: unknown) {
+  const now = Date.now();
+  for (const [key, entry] of cache) {
+    if (now - entry.at > 10 * 60_000) cache.delete(key);
+  }
+  cache.delete(path);
+  while (cache.size >= 128) cache.delete(cache.keys().next().value!);
+  cache.set(path, { at: now, value });
+}
+
 async function get<T>(path: string, ttlMs: number): Promise<T> {
   const hit = cache.get(path);
   if (hit) {
     if (Date.now() - hit.at > ttlMs && !hit.refreshing) {
       hit.refreshing = load(path)
-        .then((value) => cache.set(path, { at: Date.now(), value }))
+        .then((value) => store(path, value))
         .catch(() => {
           hit.refreshing = undefined;
         });
@@ -85,7 +99,7 @@ async function get<T>(path: string, ttlMs: number): Promise<T> {
   let first = inflight.get(path);
   if (!first) {
     first = load(path)
-      .then((value) => (cache.set(path, { at: Date.now(), value }), value))
+      .then((value) => (store(path, value), value))
       .finally(() => inflight.delete(path));
     inflight.set(path, first);
   }
@@ -138,6 +152,8 @@ export async function getCandles(symbol: string, frame: Frame = "1hr"): Promise<
     if (!Array.isArray(rows)) throw new Error("no candles");
     return rows.map((r) => [r[0], r[4]] as [number, number]).sort((a, b) => a[0] - b[0]);
   } catch {
+    for (const [k, expiry] of noCandles) if (expiry <= Date.now()) noCandles.delete(k);
+    while (noCandles.size >= 256) noCandles.delete(noCandles.keys().next().value!);
     noCandles.set(key, Date.now() + 10 * 60_000);
     return [];
   }
@@ -198,7 +214,7 @@ async function rows(query: string) {
       break;
     }
     const d = page.data ?? [];
-    out.push(...d);
+    out.push(...d.map(({ contracts: _contracts, ...event }) => ({ ...event, contracts: [] })));
     if (d.length < 500) break;
   }
   return out;
@@ -210,7 +226,7 @@ async function rows(query: string) {
  * finished markets from the last day to the open ones. Gemini lists at most 1,000 finished markets per query,
  * which a day of 5-minute markets passes, so finished markets are also fetched per category and per series.
  */
-export async function getExchangeVolume(): Promise<ExchangeVolume> {
+async function buildExchangeVolume(): Promise<ExchangeVolume> {
   const [open, recent] = await Promise.all([rows("status=active"), rows("status=settled")]);
   const all = new Map<string, (typeof open)[number]>();
   for (const e of [...open, ...recent]) all.set(e.ticker, e);
@@ -251,4 +267,11 @@ export async function getExchangeVolume(): Promise<ExchangeVolume> {
     byCategory: [...cats].map(([name, day]) => ({ name, day })).filter((c) => c.day >= 1).sort((a, b) => b.day - a.day),
     at: Date.now(),
   };
+}
+
+let volumePending: Promise<ExchangeVolume> | undefined;
+let volumeResult: ExchangeVolume | undefined;
+export function getExchangeVolume(): Promise<ExchangeVolume> {
+  if (volumeResult && Date.now() - volumeResult.at < 300_000) return Promise.resolve(volumeResult);
+  return volumePending ??= buildExchangeVolume().then(value => (volumeResult = value)).finally(() => { volumePending = undefined; });
 }

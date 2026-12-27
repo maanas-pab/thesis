@@ -766,7 +766,7 @@ async function buildCrypto(): Promise<Story[]> {
 
 const safely = (p: Promise<Story[]>) => p.catch(() => [] as Story[]);
 
-export async function getStories(): Promise<Story[]> {
+async function buildStories(): Promise<Story[]> {
   const sports = getCategory("Sports").catch(() => [] as GEvent[]);
   const [fixed, commodities, crypto, slates, teams, weather] = await Promise.all([
     Promise.all(DEFS.map(build)),
@@ -872,4 +872,9 @@ export async function getHistory(story: Story, range: Range = "1w"): Promise<His
     }))
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   return { points, movers };
+}
+
+let storiesPending: Promise<Story[]> | undefined;
+export function getStories(): Promise<Story[]> {
+  return storiesPending ??= buildStories().finally(() => { storiesPending = undefined; });
 }
