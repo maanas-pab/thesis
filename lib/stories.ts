@@ -875,6 +875,8 @@ export async function getHistory(story: Story, range: Range = "1w"): Promise<His
 }
 
 let storiesPending: Promise<Story[]> | undefined;
+let storiesResult: {at: number; value: Story[]} | undefined;
 export function getStories(): Promise<Story[]> {
-  return storiesPending ??= buildStories().finally(() => { storiesPending = undefined; });
+  if (storiesResult && Date.now() - storiesResult.at < 30_000) return Promise.resolve(storiesResult.value);
+  return storiesPending ??= buildStories().then(value => { storiesResult = {at: Date.now(), value}; return value; }).finally(() => { storiesPending = undefined; });
 }

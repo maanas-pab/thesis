@@ -91,7 +91,7 @@ function Pulse({ stories }: { stories: Story[] }) {
       </span>
       <h2>
         {ex ? <CountUp key="ex" value={ex.day} digits={0} prefix="$" commas className="num" ms={2200} /> : <span className="num pulse-wait">$———</span>}{" "}
-        <span>traded across every prediction market on Gemini.</span>
+        <span>traded in the markets featured on Thesis.</span>
       </h2>
       <div className={`pulse-bar${ex ? " in" : ""}`} aria-hidden>
         {cats.map((c, i) => (
@@ -119,8 +119,8 @@ function Pulse({ stories }: { stories: Story[] }) {
       </div>
       <p className="pulse-note">
         {ex
-          ? `Counted the way Gemini counts it, $1 a contract, across ${ex.events.toLocaleString("en-US")} markets that traded, including the 5-minute crypto markets and games that already settled. ${t.markets} live markets across ${t.events} events sit inside the ${stories.length} stories here.`
-          : "Counting every market on Gemini…"}
+          ? `Counted the way Gemini counts it, $1 a contract, across ${ex.events.toLocaleString("en-US")} markets that traded, counting each featured event once. ${t.markets} live markets across ${t.events} events sit inside the ${stories.length} stories here.`
+          : "Loading featured market volume…"}
       </p>
     </section>
   );

@@ -22,3 +22,11 @@ record snapshots. It is an optional diagnostic, not required for this release.
 Validation: production build and 33 automated tests pass. Tests also pass with
 a 256 MiB JavaScript heap. This is not a 512 MiB container load test; production
 traffic and the actual persisted history have not been reproduced locally.
+
+## Demo recovery follow-up
+
+The volume endpoint now reports only events represented in displayed stories,
+with matching UI labels. It no longer triggers the broad exchange crawl.
+Story builds are shared and cached for 30 seconds. Next.js's default 50 MB
+in-memory incremental cache is disabled. Docker's health check follows PORT,
+including Railway's observed port 8080, instead of always probing port 3000.
