@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test tests/math.test.mjs tests/risk.test.mjs tests/mood.test.mjs tests/pool.test.mjs tests/auth.test.mjs"
+    "test": "node --test tests/math.test.mjs tests/risk.test.mjs tests/mood.test.mjs tests/pool.test.mjs tests/auth.test.mjs tests/history.test.mjs tests/gemini-memory.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.9.0",
